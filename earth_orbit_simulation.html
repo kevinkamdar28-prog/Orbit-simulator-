@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Earth ↺ Sun — Interactive 3D Orbit Simulation</title>
+  <style>
+    html,body{height:100%;margin:0;background:#000;color:#ddd;font-family:Inter,system-ui,Segoe UI,Roboto,Arial}
+    #app{height:100%;display:flex;flex-direction:column}
+    #canvas-wrap{flex:1;position:relative;overflow:hidden}
+    canvas{display:block}
+    .ui{position:absolute;left:12px;top:12px;background:rgba(0,0,0,0.35);backdrop-filter:blur(6px);padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);min-width:220px}
+    .ui h3{margin:0 0 8px 0;font-size:14px;color:#fff}
+    .ui label{display:flex;align-items:center;justify-content:space-between;font-size:13px;margin:8px 0}
+    .ui input[type=range]{width:140px}
+    .btns{display:flex;gap:8px;margin-top:8px}
+    button{background:#111;border:1px solid rgba(255,255,255,0.06);color:#fff;padding:6px 8px;border-radius:6px;cursor:pointer}
+    button:active{transform:translateY(1px)}
+    .credits{position:absolute;right:12px;bottom:12px;color:#aaa;font-size:12px}
+    .legend{position:absolute;left:12px;bottom:12px;color:#ddd;font-size:13px}
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="canvas-wrap"></div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'https://unpkg.com/three@0.152.2/build/three.module.js';
+    import { OrbitControls } from 'https://unpkg.com/three@0.152.2/examples/jsm/controls/OrbitControls.js';
+
+    // Scene + renderer
+    const container = document.getElementById('canvas-wrap');
+    const scene = new THREE.Scene();
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    container.appendChild(renderer.domElement);
+
+    // Camera
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 2000);
+    camera.position.set(0, 40, 140);
+
+    // Controls
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.minDistance = 20;
+    controls.maxDistance = 800;
+
+    // Sun (emissive sphere + point light)
+    const sunGeometry = new THREE.SphereGeometry(18, 48, 48);
+    const sunMaterial = new THREE.MeshStandardMaterial({
+      emissive: new THREE.Color(0xffcc33),
+      emissiveIntensity: 2,
+      roughness: 1,
+      metalness: 0
+    });
+    const sun = new THREE.Mesh(sunGeometry, sunMaterial);
+    sun.castShadow = false;
+    sun.receiveShadow = false;
+    scene.add(sun);
+
+    const sunLight = new THREE.PointLight(0xffeecc, 2.2, 0, 2);
+    sunLight.position.set(0,0,0);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 1024;
+    sunLight.shadow.mapSize.height = 1024;
+    scene.add(sunLight);
+
+    // Earth (smaller sphere) with simple texture-ish appearance
+    const earthRadius = 6;
+    const earthGeometry = new THREE.SphereGeometry(earthRadius, 48, 48);
+    const earthMaterial = new THREE.MeshStandardMaterial({
+      color: 0x2a66ff,
+      roughness: 0.8,
+      metalness: 0.05,
+      emissive: 0x002233,
+      emissiveIntensity: 0.06
+    });
+    const earth = new THREE.Mesh(earthGeometry, earthMaterial);
+    earth.castShadow = true;
+    earth.receiveShadow = true;
+
+    // Optional: basic cloud layer
+    const cloudGeometry = new THREE.SphereGeometry(earthRadius + 0.12, 48, 48);
+    const cloudMaterial = new THREE.MeshStandardMaterial({color:0xffffff, transparent:true, opacity:0.06});
+    const clouds = new THREE.Mesh(cloudGeometry, cloudMaterial);
+
+    const earthPivot = new THREE.Object3D();
+    scene.add(earthPivot);
+    earthPivot.add(earth);
+    earth.add(clouds);
+
+    // Position earth at default distance
+    let orbitDistance = 60;
+    earth.position.set(orbitDistance, 0, 0);
+
+    // Orbit path visual (ring)
+    const orbitCurve = new THREE.RingGeometry(orbitDistance - 0.05, orbitDistance + 0.05, 128);
+    const orbitMaterial = new THREE.MeshBasicMaterial({ color: 0x444444, side: THREE.DoubleSide, transparent:true, opacity:0.6 });
+    const orbitMesh = new THREE.Mesh(orbitCurve, orbitMaterial);
+    orbitMesh.rotation.x = Math.PI / 2;
+    scene.add(orbitMesh);
+
+    // Axial tilt
+    const axialTilt = 0.4091; // ~23.5 degrees
+    earth.rotation.z = axialTilt;
+
+    // Tiny helper: show sun center
+    const sunCenter = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 8), new THREE.MeshBasicMaterial({color:0xffffaa}));
+    scene.add(sunCenter);
+
+    // Ground-like distant stars background
+    const starsGeometry = new THREE.BufferGeometry();
+    const starCount = 8000;
+    const positions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const r = 600;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      positions[i*3] = r * Math.sin(phi) * Math.cos(theta);
+      positions[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+      positions[i*3+2] = r * Math.cos(phi);
+    }
+    starsGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const stars = new THREE.Points(starsGeometry, new THREE.PointsMaterial({size:0.6, sizeAttenuation:true, color:0xffffff, transparent:true, opacity:0.85}));
+    scene.add(stars);
+
+    // Trail of Earth (line)
+    const trailPoints = [];
+    const trailMax = 600;
+    const trailGeometry = new THREE.BufferGeometry();
+    const trailPositions = new Float32Array(trailMax * 3);
+    trailGeometry.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
+    const trailMaterial = new THREE.LineBasicMaterial({linewidth:2, transparent:true, opacity:0.75});
+    const trailLine = new THREE.Line(trailGeometry, trailMaterial);
+    scene.add(trailLine);
+
+    // State
+    let running = true;
+    let orbitSpeed = 0.008; // radians per frame
+    let earthAngle = 0;
+
+    // UI overlay (DOM)
+    const ui = document.createElement('div'); ui.className='ui';
+    ui.innerHTML = `
+      <h3>Earth ↺ Sun — Controls</h3>
+      <label>Speed <span id="speedVal">1.00</span>
+        <input id="speed" type="range" min="0" max="3" step="0.01" value="1">
+      </label>
+      <label>Distance <span id="distVal">60</span>
+        <input id="dist" type="range" min="30" max="160" step="1" value="60">
+      </label>
+      <label>Tilt <span id="tiltVal">23.5°</span>
+        <input id="tilt" type="range" min="0" max="45" step="0.1" value="23.5">
+      </label>
+      <div class="btns">
+        <button id="pause">Pause</button>
+        <button id="reset">Reset</button>
+        <button id="toggleTrail">Toggle Trail</button>
+      </div>
+    `;
+    container.appendChild(ui);
+
+    const credits = document.createElement('div'); credits.className='credits'; credits.textContent='Drag to rotate • Scroll to zoom'; container.appendChild(credits);
+
+    const legend = document.createElement('div'); legend.className='legend'; legend.innerHTML='Sun: emissive light • Earth: tilted sphere'; container.appendChild(legend);
+
+    // Wire up controls
+    const speed = ui.querySelector('#speed');
+    const dist = ui.querySelector('#dist');
+    const tilt = ui.querySelector('#tilt');
+    const speedVal = ui.querySelector('#speedVal');
+    const distVal = ui.querySelector('#distVal');
+    const tiltVal = ui.querySelector('#tiltVal');
+    const pauseBtn = ui.querySelector('#pause');
+    const resetBtn = ui.querySelector('#reset');
+    const toggleTrailBtn = ui.querySelector('#toggleTrail');
+
+    let trailEnabled = true;
+    toggleTrailBtn.addEventListener('click', ()=>{ trailEnabled = !trailEnabled; trailLine.visible = trailEnabled; toggleTrailBtn.textContent = trailEnabled? 'Hide Trail':'Show Trail'; });
+    pauseBtn.addEventListener('click', ()=>{ running = !running; pauseBtn.textContent = running? 'Pause':'Play'; });
+    resetBtn.addEventListener('click', ()=>{ earthAngle=0; trailPoints.length=0; updateTrail(); });
+
+    speed.addEventListener('input', ()=>{
+      const val = Number(speed.value);
+      orbitSpeed = 0.0005 + val * 0.02;
+      speedVal.textContent = (val).toFixed(2);
+    });
+    dist.addEventListener('input', ()=>{
+      orbitDistance = Number(dist.value);
+      earth.position.set(orbitDistance, 0, 0);
+      // update orbit ring
+      orbitMesh.geometry.dispose();
+      const g = new THREE.RingGeometry(orbitDistance - 0.05, orbitDistance + 0.05, 128);
+      orbitMesh.geometry = g;
+      distVal.textContent = orbitDistance;
+      updateTrail();
+    });
+    tilt.addEventListener('input', ()=>{
+      const deg = Number(tilt.value);
+      earth.rotation.z = THREE.MathUtils.degToRad(deg);
+      tiltVal.textContent = deg.toFixed(1) + '°';
+    });
+
+    // Resize
+    window.addEventListener('resize', onWindowResize);
+    function onWindowResize(){
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    // Animation loop
+    function animate(){
+      requestAnimationFrame(animate);
+      controls.update();
+
+      // Slowly rotate sun for visual motion
+      sun.rotation.y += 0.001;
+
+      if (running){
+        earthAngle += orbitSpeed;
+        const x = Math.cos(earthAngle) * orbitDistance;
+        const z = Math.sin(earthAngle) * orbitDistance;
+        earth.position.set(x, 0, z);
+
+        // rotate earth around its axis (day/night)
+        earth.rotation.y += 0.02 + orbitSpeed * 0.5;
+
+        // update trail
+        if (trailEnabled){
+          trailPoints.push(new THREE.Vector3(x, 0, z));
+          if (trailPoints.length > trailMax) trailPoints.shift();
+          updateTrail();
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    function updateTrail(){
+      const posAttr = trailLine.geometry.attributes.position;
+      // fill positions array
+      for (let i = 0; i < trailMax; i++){
+        const idx = i * 3;
+        const pt = trailPoints[i] || new THREE.Vector3(0,0,0);
+        posAttr.array[idx] = pt.x;
+        posAttr.array[idx+1] = pt.y;
+        posAttr.array[idx+2] = pt.z;
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    // Start values
+    speed.dispatchEvent(new Event('input'));
+    dist.dispatchEvent(new Event('input'));
+    tilt.dispatchEvent(new Event('input'));
+
+    animate();
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown', (e)=>{
+      if (e.key === ' ') { running = !running; pauseBtn.textContent = running? 'Pause':'Play'; }
+      if (e.key === 't') { trailEnabled = !trailEnabled; trailLine.visible = trailEnabled; }
+    });
+
+    // Friendly fallback if WebGL is not available
+    if (!renderer.capabilities.isWebGL2 && !renderer.capabilities.isWebGL) {
+      const msg = document.createElement('div');
+      msg.style.position='absolute';msg.style.left='50%';msg.style.top='50%';msg.style.transform='translate(-50%,-50%)';
+      msg.style.background='rgba(0,0,0,0.6)';msg.style.color='#fff';msg.style.padding='12px 18px';msg.style.borderRadius='8px';
+      msg.textContent='WebGL not supported in this browser. Try a modern browser (Chrome, Edge, Firefox).';
+      container.appendChild(msg);
+    }
+  </script>
+</body>
+</html>
